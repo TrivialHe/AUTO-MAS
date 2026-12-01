@@ -39,6 +39,8 @@ yarn cross-env ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" yarn in
 
 ## 开发调试
 
+Apple Silicon 可用 `yarn dev` 直接启动本机 Python 后端和桌面，打包使用 `yarn build:mac`。参见 [macOS 桌面版](../docs/macos.md)。
+
 按需要选择以下三种方式之一。所有方式默认均以**开发环境**运行；需要验证生产行为时，显式设置 `AUTO_MAS_ENV=production`。
 
 ### 1. 完整桌面端（Electron + Runtime，推荐）

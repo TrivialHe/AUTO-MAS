@@ -26,6 +26,7 @@ from app.utils.common.tools import to_pep440
 
 from ..errors import PluginError, PluginPrecheckError, VersionConflict
 from ..types import CORE_DISTRIBUTION_NAME, CORE_PLUGIN_NAME, PluginCodeDrift
+from .environment import MAC_BUNDLED_ADAPTERS, bundled_plugins_root
 from .ops import candidates, ensure, mark_ok
 
 logger = get_logger("插件依赖预检")
@@ -162,6 +163,56 @@ def host_constraints() -> list[str]:
                 child.marker = None
                 pending.append(child)
     return [f"{name}=={version}" for name, version in sorted(versions.items())]
+
+
+def bundled_environment_satisfied(
+    target: Path, targets: list[str], sources: dict[str, str], pins: list[str]
+) -> bool:
+    """在发行包自带的宿主已满足全部依赖时，首次启动无需向镜像求解。"""
+    from app.core import Config
+
+    bundled = bundled_plugins_root()
+    if bundled is None or set(targets) != sources.keys():
+        return False
+    core = Config.plugin_registry.by_name(CORE_PLUGIN_NAME)
+    if core is None or core._project_dir != bundled / "auto_mas_core" / "src":
+        return False
+    # 用户环境里只允许 initialize() 上次留下的合成 SDK 元数据。
+    if any(
+        not (
+            entry.name.startswith("auto_mas_core-")
+            and entry.name.endswith(".dist-info")
+            and (entry / "AUTO_MAS_SYNTHETIC").is_file()
+        )
+        for entry in target.iterdir()
+    ):
+        return False
+    versions = dict(pin.split("==", 1) for pin in pins)
+    versions[canonicalize_name(CORE_DISTRIBUTION_NAME)] = to_pep440(Config.VERSION)
+    for item, declaration in sources.items():
+        path = Path(item)
+        if path.parent != bundled or path.name not in MAC_BUNDLED_ADAPTERS:
+            return False
+        project = tomllib.loads(declaration)["project"]
+        python_versions = SpecifierSet(project.get("requires-python", ""))
+        if project.get("dynamic") or not python_versions.contains(
+            platform.python_version(), prereleases=True
+        ):
+            return False
+        for raw in project.get("dependencies", []):
+            dep = Requirement(raw)
+            if dep.marker and not dep.marker.evaluate():
+                continue
+            version = versions.get(canonicalize_name(dep.name))
+            # extras 和 URL 依赖需要完整求解；仅凭发行名和版本不能证明已满足。
+            if (
+                dep.url
+                or dep.extras
+                or version is None
+                or not dep.specifier.contains(version, prereleases=True)
+            ):
+                return False
+    return True
 
 
 async def locked_dependencies(

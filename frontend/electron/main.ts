@@ -111,9 +111,11 @@ import {
   getDeveloperBackendRepo,
   getRendererEnvironmentArguments,
   getBackendOwnership,
+  usesMacBackend,
 } from './services/instanceConfig'
 import { resolveRuntimeLaunchModeDetail } from './services/runtime'
 import { resolveUpgradeBackupVersion } from './services/backendService'
+import { MAC_BACKEND_STOP_GRACE_MS } from './services/macBackend'
 import { setupStartupHardware, localStartupAttempt } from './services/startupHardware/monitor'
 import { startupProbeConfig, flushStartupHardwareLog } from './services/startupHardware/config'
 import AdmZip = require('adm-zip')
@@ -130,9 +132,10 @@ const logger = getLogger('主进程')
 
 const targetUserDataPath = app.getPath('userData')
 // 工作树显式隔离的 profile 不获取公共旧锁，也不导入旧数据。
-const legacyUserDataPath = hasExplicitDeveloperHome
-  ? undefined
-  : path.join(app.getPath('appData'), isDevelopmentEnvironment() ? 'frontend-dev' : 'frontend')
+const legacyUserDataPath =
+  hasExplicitDeveloperHome || process.platform === 'darwin'
+    ? undefined
+    : path.join(app.getPath('appData'), isDevelopmentEnvironment() ? 'frontend-dev' : 'frontend')
 let lockPath: string
 try {
   lockPath = selectUserDataLock(legacyUserDataPath, targetUserDataPath)
@@ -310,7 +313,7 @@ let mainRendererRecovery: ReturnType<typeof attachRendererRecovery> | null = nul
 const rendererCrashes: number[] = []
 let isInitialStartup = true // 标记是否为初次启动
 const isScheduledWakeup = isScheduledWakeupLaunch(process.argv)
-const isAutoStart = process.argv.includes('--auto-start') || isScheduledWakeup
+let isAutoStart = process.argv.includes('--auto-start') || isScheduledWakeup
 
 // 配置接口
 interface AppConfig extends DesktopMascotHostPreferences {
@@ -382,8 +385,17 @@ function loadConfig(): AppConfig {
 
     {
       const backendConfig = readBackendDocument(appRoot, 'setting.yaml', 'Config.json') as
-        | { Function?: { IfEnableTelemetry?: boolean } }
+        | { Function?: { IfEnableTelemetry?: boolean }; Start?: { IfMinimizeDirectly?: boolean } }
         | undefined
+      if (
+        process.platform === 'darwin' &&
+        typeof backendConfig?.Start?.IfMinimizeDirectly === 'boolean'
+      ) {
+        config.Start = {
+          ...config.Start,
+          IfMinimizeDirectly: backendConfig.Start.IfMinimizeDirectly,
+        }
+      }
       const enabled = backendConfig?.Function?.IfEnableTelemetry
       if (typeof enabled === 'boolean') {
         config.Function = { ...config.Function, IfEnableTelemetry: enabled }
@@ -423,6 +435,7 @@ function createTray(): boolean {
 
   // 尝试多个可能的图标路径
   const iconPaths = [
+    ...(process.platform === 'darwin' ? [path.join(app.getAppPath(), 'public/logo.png')] : []),
     path.join(__dirname, '../public/AUTO-MAS.ico'),
     path.join(process.resourcesPath, 'assets/AUTO-MAS.ico'),
     path.join(app.getAppPath(), 'public/AUTO-MAS.ico'),
@@ -454,7 +467,9 @@ function createTray(): boolean {
   }
 
   try {
-    tray = new Tray(trayIcon)
+    tray = new Tray(
+      process.platform === 'darwin' ? trayIcon.resize({ width: 18, height: 18 }) : trayIcon
+    )
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error)
     logger.error(`创建托盘失败: ${errorMsg}`)
@@ -1974,9 +1989,13 @@ ipcMain.handle('app-confirm-quit', (_event, token: number) => {
     return false
   activeQuitPreparation = null
   clearQuitFallback()
+  const shutdownTimeout =
+    usesMacBackend() && getBackendOwnership() === 'owned'
+      ? MAC_BACKEND_STOP_GRACE_MS + 10_000
+      : RENDERER_QUIT_FALLBACK_MS
   quitFallbackTimer = setTimeout(() => {
     void forceQuitAfterRendererTimeout('renderer 保存完成后关闭超时')
-  }, RENDERER_QUIT_FALLBACK_MS)
+  }, shutdownTimeout)
   return true
 })
 
@@ -2013,7 +2032,10 @@ ipcMain.handle('window-is-maximized', () => {
 ipcMain.handle('select-folder', async (_event, options = {}) => {
   if (!mainWindow) return null
   const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openDirectory'],
+    properties:
+      process.platform === 'darwin'
+        ? ['openDirectory', 'treatPackageAsDirectory']
+        : ['openDirectory'],
     title: options.title ?? '选择文件夹',
     defaultPath: options.defaultPath,
   })
@@ -2023,7 +2045,8 @@ ipcMain.handle('select-folder', async (_event, options = {}) => {
 ipcMain.handle('select-file', async (_event, filters = [], options = {}) => {
   if (!mainWindow) return []
   const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openFile'],
+    properties:
+      process.platform === 'darwin' ? ['openFile', 'treatPackageAsDirectory'] : ['openFile'],
     title: options.title ?? '选择文件',
     defaultPath: options.defaultPath,
     filters: filters.length > 0 ? filters : [{ name: '所有文件', extensions: ['*'] }],
@@ -2382,6 +2405,12 @@ if (process.platform === 'win32') {
 
 app.on('second-instance', (_event, argv) => {
   if (keepAwakeForScheduledWakeup(argv)) return
+  if (
+    process.platform === 'darwin' &&
+    argv.includes('--auto-start') &&
+    loadConfig().Start.IfMinimizeDirectly
+  )
+    return
   if (mainWindow) {
     showMainWindow()
   }
@@ -2440,12 +2469,19 @@ app.whenReady().then(async () => {
     }
   )
   keepAwakeForScheduledWakeup(process.argv)
+  if (process.platform === 'darwin' && app.isPackaged) {
+    try {
+      isAutoStart ||= app.getLoginItemSettings().wasOpenedAtLogin
+    } catch {
+      // Continue as an ordinary launch if Service Management is unavailable.
+    }
+  }
   recordDesktopStartup('Electron 就绪')
   const startupConfig = loadConfig()
   const updateRoot = app.isPackaged ? path.dirname(app.getPath('exe')) : getAppRoot()
   refreshAnalyticsPreference()
   setupStartupHardware(startupProbeConfig, () => analyticsService.getContext())
-  const desktopUpdatesEnabled = !getDeveloperBackendRepo()
+  const desktopUpdatesEnabled = process.platform !== 'darwin' && !getDeveloperBackendRepo()
   if (desktopUpdatesEnabled) await recoverUpdateMaterials(updateRoot)
   void startDesktopStartup({
     version: app.getVersion(),
@@ -2541,5 +2577,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('activate', () => {
+  if (isInitialStartup && isAutoStart && loadConfig().Start.IfMinimizeDirectly) return
   if (mainWindow === null) createWindow()
+  else if (!mainWindow.isVisible() || mainWindow.isMinimized()) showMainWindow()
 })

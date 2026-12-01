@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Empty, type EmptyProps } from 'ant-design-vue'
-import noDataImage from '@/assets/NoData.svg'
 
 export type NoDataSize = 'sm' | 'md' | 'lg'
 
@@ -34,11 +33,7 @@ const resolvedImageStyle = computed(() => ({
 </script>
 
 <template>
-  <Empty
-    :image="noDataImage"
-    :description="title ? undefined : description"
-    :image-style="resolvedImageStyle"
-  >
+  <Empty :description="title ? undefined : description" :image-style="resolvedImageStyle">
     <template v-if="$slots.description || title" #description>
       <slot name="description">
         <div class="no-data-title">{{ title }}</div>

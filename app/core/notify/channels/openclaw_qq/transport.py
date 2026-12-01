@@ -596,7 +596,7 @@ class Sender:
             raise
 
     def _can_persist_secrets(self) -> bool:
-        """确认是否可以使用配置层的 Windows DPAPI 密文存储。"""
+        """确认是否可以使用配置层的系统密文存储。"""
 
         if self._secret_storage_available is None:
             self._secret_storage_available = platform_secret.supports_secret_storage()
@@ -1475,7 +1475,7 @@ class Sender:
             if not self._can_persist_secrets():
                 await self.dependencies.config.update(values)
                 logger.warning(
-                    "当前平台不支持 Windows DPAPI，QQ 凭据仅保存在本次运行内；"
+                    "系统密文存储不可用，QQ 凭据仅保存在本次运行内；"
                     "应用重启后需要重新绑定"
                 )
             self._runtime_credentials = (

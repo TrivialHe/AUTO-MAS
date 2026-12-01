@@ -4,7 +4,7 @@ import { computed, ref, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from 'ant-design-vue'
 import type { PluginUiActivation } from '@/utils/pluginUiRequests'
-import type { GlobalConfig } from '@/api'
+import type { GlobalConfig, SettingGetOut } from '@/api'
 import { useSaveQueue } from '@/composables/useSaveQueue'
 import { useSettingsApi } from '@/composables/useSettingsApi'
 import { invalidateVoiceSettingsCache } from '@/composables/useAudioPlayer'
@@ -42,6 +42,8 @@ export function useSettingPersistence(settings: GlobalConfig, restartPolling: ()
   const saveQueue = useSaveQueue()
   const loading = computed(() => apiLoading.value || saveQueue.isSaving.value)
   const configUid = ref('')
+  const macosLoginItemStatus = ref<SettingGetOut['macosLoginItemStatus']>(null)
+  const scheduledWakeupSupported = ref(true)
   let lastSnapshot: GlobalConfig | undefined
 
   const syncConfigToElectron = async (data: GlobalConfig) => {
@@ -68,6 +70,8 @@ export function useSettingPersistence(settings: GlobalConfig, restartPolling: ()
     const data = await getSettings(snapshot => {
       read(snapshot)
       configUid.value = snapshot.uiSources?.[0] ?? ''
+      macosLoginItemStatus.value = snapshot.macosLoginItemStatus ?? null
+      scheduledWakeupSupported.value = snapshot.scheduledWakeupSupported ?? true
     })
     if (data) {
       const next = structuredClone(data)
@@ -132,6 +136,11 @@ export function useSettingPersistence(settings: GlobalConfig, restartPolling: ()
       const changes = { [key]: value }
       const success = await saveSettings(category, changes)
 
+      if (category === 'Start' && key === 'IfSelfStart' && macosLoginItemStatus.value != null) {
+        // System Settings may retain a pending request even when registration returned an error.
+        await refreshSettings()
+        return success
+      }
       if (!success) {
         if (category === 'Replay') throw new Error(t('core.setting.toast.saveFailed'))
         return false
@@ -197,6 +206,8 @@ export function useSettingPersistence(settings: GlobalConfig, restartPolling: ()
     })
 
   return {
+    macosLoginItemStatus,
+    scheduledWakeupSupported,
     configUid,
     loading,
     refreshSettings,

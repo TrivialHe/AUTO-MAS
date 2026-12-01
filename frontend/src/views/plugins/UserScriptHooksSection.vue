@@ -6,6 +6,7 @@ import FieldLabelWithHint from '@/components/FieldLabelWithHint.vue'
 import PathPickerField from '@/components/PathPickerField.vue'
 import { SectionCard } from '@/components/ui'
 import { apiErrorMessage } from '@/utils/apiResult'
+import { scriptFileFilters } from '@/utils/scriptFileFilters'
 
 const props = defineProps<{
   values: Record<string, unknown>
@@ -32,11 +33,7 @@ function toggle(field: 'IfScriptBeforeTask' | 'IfScriptAfterTask', checked: unkn
 
 async function pickScript(field: 'ScriptBeforeTask' | 'ScriptAfterTask') {
   try {
-    const selected = await window.electronAPI?.selectFile([
-      { name: t('core.comp.executables'), extensions: ['exe', 'bat', 'cmd', 'ps1'] },
-      { name: t('core.comp.scriptFiles'), extensions: ['py', 'js', 'sh'] },
-      { name: t('core.comp.allFiles'), extensions: ['*'] },
-    ])
+    const selected = await window.electronAPI?.selectFile(scriptFileFilters(t))
     if (selected?.length) {
       emit('update:value', 'Info', field, selected[0])
       emit('commit', 'Info', field)

@@ -17,7 +17,7 @@ import type { ThemeColor, ThemeMode } from '@/composables/useTheme'
 import { SUPPORTED_LOCALES, type AppLocale } from '@/i18n'
 import type { CursorEffect } from '@/types/cursorEffect'
 import type { HomeSatelliteStyle } from '@/types/homeSatellite'
-import type { GlobalConfig } from '@/api'
+import type { GlobalConfig, SettingGetOut } from '@/api'
 import type { SettingChangeHandler } from './settingTypes'
 import type { SelectValue } from 'ant-design-vue/es/select'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -30,6 +30,8 @@ import PressSoundSettings from './components/PressSoundSettings.vue'
 import StartupWindowSettings from './components/StartupWindowSettings.vue'
 
 interface TabBasicProps {
+  macosLoginItemStatus?: SettingGetOut['macosLoginItemStatus']
+  scheduledWakeupSupported?: boolean
   settings: GlobalConfig
   themeMode: ThemeMode | 'system'
   appearanceValue: string
@@ -112,7 +114,12 @@ const handleLocaleChange = (value: unknown): void => {
 
 <template>
   <div class="tab-content">
-    <StartupWindowSettings :settings="settings" :handle-setting-change="handleSettingChange" />
+    <StartupWindowSettings
+      :settings="settings"
+      :handle-setting-change="handleSettingChange"
+      :macos-login-item-status="macosLoginItemStatus"
+      :scheduled-wakeup-supported="scheduledWakeupSupported"
+    />
 
     <SectionCard :title="t('core.setting.basic.appearance')" :icon="SkinOutlined">
       <template #actions>

@@ -20,6 +20,7 @@
 #   Contact: DLmaster_361@163.com
 
 
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Protocol
@@ -64,11 +65,14 @@ class CustomScriptExecutor:
             return False
 
         try:
+            if sys.platform == "darwin":
+                # 无后缀程序也必须从选中的文件启动，不能让 PATH 选择同名命令。
+                script_path = script_path.absolute()
             logger.info(
                 f"开始执行{task_name}: {script_path}, 工作目录: {script_path.parent}"
             )
 
-            if not script_path.suffix:
+            if not script_path.suffix and sys.platform != "darwin":
                 logger.warning(f"{task_name}脚本没有指定后缀名, 无法执行")
                 return False
             cmd = custom_script_native.build(script_path)

@@ -16,6 +16,7 @@ const telemetryDetailOpen = ref(false)
 
 const { settings, handleSettingChange, handleSettingGroupChange } = defineProps<{
   active: boolean
+  taskPreventsIdleSleep?: boolean
   settings: GlobalConfig
   handleSettingChange: SettingChangeHandler
   handleSettingGroupChange: SettingGroupChangeHandler
@@ -93,6 +94,12 @@ const handleHistoryOrderChange = (value: unknown) => {
       </SettingRow>
 
       <SettingRow
+        v-if="taskPreventsIdleSleep"
+        :label="t('core.setting.func.taskIdleSleep')"
+        :description="t('core.setting.func.taskIdleSleepTip')"
+      />
+      <SettingRow
+        v-else
         :label="t('core.setting.func.preventSleep')"
         :hint="t('core.setting.func.preventSleepTip')"
       >

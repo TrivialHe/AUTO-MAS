@@ -56,6 +56,8 @@ These terms supplement and emphasize specific aspects of the AGPL. Where unspeci
 
 ## How to Use
 
+Apple Silicon users can find build instructions and PlayCover setup in the [macOS guide](docs/macos.md).
+
 Visit the official AUTO-MAS documentation site for user guides and additional project information
 
 - [Official Documentation](https://doc.auto-mas.top)

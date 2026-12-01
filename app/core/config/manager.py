@@ -2567,35 +2567,25 @@ class AppConfig:
         account = self.ToolsConfig.GameSign_Accounts[account_uid]
         from app.tools.common.community import sign as _tool_community_sign_provider
 
-        credential_fields = set(_tool_community_sign_provider.COMMUNITY_TOKEN_FIELDS)
-        credential_changed = False
-
-        for group, items in data.items():
-            for name, value in items.items():
-                if (
-                    group == "GameSignAccount"
-                    and name in credential_fields
-                    and getattr(getattr(account, group), name) != value
-                ):
-                    credential_changed = True
-                await account.update(
-                    type(account).model_validate({group: {name: value}}),
-                    check_visibility=False,
+        patch = type(account).model_validate(data)
+        requested = patch.GameSignAccount
+        credential_fields = requested.model_fields_set.intersection(
+            _tool_community_sign_provider.COMMUNITY_TOKEN_FIELDS
+        )
+        async with config_manager.transaction():
+            # 使用与配置提交相同的 EncryptedValue 比较，允许替换本机无法解密的旧凭据。
+            stored = vars(account.effective.GameSignAccount)
+            credential_changed = any(
+                stored[name] != vars(requested)[name] for name in credential_fields
+            )
+            await account.update(patch, check_visibility=False)
+            if credential_changed:
+                account.GameSignAccount.LastSignDate = datetime(
+                    2000, 1, 1, tzinfo=_utils_constants.UTC8
                 )
+                await account.commit()
 
         if credential_changed:
-            await account.update(
-                type(account).model_validate(
-                    {
-                        "GameSignAccount": {
-                            "LastSignDate": datetime(
-                                2000, 1, 1, tzinfo=_utils_constants.UTC8
-                            )
-                        }
-                    }
-                ),
-                check_visibility=False,
-            )
             self._clear_game_sign_account_results(account_id)
 
     async def delete_game_sign_account(self, account_id: str) -> None:
@@ -2646,7 +2636,27 @@ class AppConfig:
                 if value is not None and key != "PasswordConfigured"
             }
             data = {**data, "Replay": replay}
-        await self.setting.update(type(self.setting).model_validate(data))
+        if sys.platform == "darwin":
+            from app.utils.macos import login_item
+
+            start = dict(data.get("Start", {}))
+            function = dict(data.get("Function", {}))
+            enabled = start.pop("IfSelfStart", None)
+            if start.pop("IfScheduledWakeUp", False):
+                raise ValueError("macOS 不支持设置 AUTO-MAS 定时系统唤醒。")
+            if function.pop("IfAllowSleep", False):
+                raise ValueError("macOS 在任务执行期间自动防止空闲睡眠。")
+            data = dict(data)
+            if "Start" in data:
+                data["Start"] = start
+            if "Function" in data:
+                data["Function"] = function
+            async with config_manager.transaction():
+                await self.setting.update(type(self.setting).model_validate(data))
+                if enabled is not None:
+                    await login_item.set_enabled(enabled)
+        else:
+            await self.setting.update(type(self.setting).model_validate(data))
 
         logger.success("全局设置更新成功")
 

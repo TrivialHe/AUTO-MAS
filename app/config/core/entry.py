@@ -384,7 +384,8 @@ class ConfigEntry(ConfigNode):
         for group, hints in cls._cfg_ui_hints.items():
             for hint in hints:
                 for path in hint.get("depends_on", {}).values():
-                    declared_field(path)
+                    if path != "$uid":
+                        declared_field(path)
                 action = hint.get("action_ref")
                 if action is None:
                     continue
@@ -614,10 +615,14 @@ class ConfigEntry(ConfigNode):
                         group=op.group,
                         field=op.field,
                         value=(
-                            new.plaintext() if isinstance(new, EncryptedValue) else new
+                            new.plaintext(unavailable="")
+                            if isinstance(new, EncryptedValue)
+                            else new
                         ),
                         old_value=(
-                            old.plaintext() if isinstance(old, EncryptedValue) else old
+                            old.plaintext(unavailable="")
+                            if isinstance(old, EncryptedValue)
+                            else old
                         ),
                     ),
                 )

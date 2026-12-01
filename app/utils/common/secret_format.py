@@ -2,6 +2,18 @@
 
 import base64
 
+MACOS_SECRET_PREFIX = "MACOS-KEYCHAIN-V1:"
+
+
+def is_macos_secret(value: object) -> bool:
+    return isinstance(value, str) and value.startswith(MACOS_SECRET_PREFIX)
+
+
+def is_stored_secret(value: object) -> bool:
+    """跨平台导入时也保留本机无法解开的密文。"""
+    return is_macos_secret(value) or looks_like_dpapi_blob(value)
+
+
 _DPAPI_BLOB_PREFIX = b"\x01\x00\x00\x00" + bytes.fromhex(
     "d08c9ddf0115d1118c7a00c04fc297eb"
 )

@@ -21,6 +21,22 @@ from app.plugin.errors import PluginError
 from app.utils import get_logger
 
 logger = get_logger("插件环境")
+MAC_BUNDLED_ADAPTERS = frozenset({"maa_cli_adapter", "maa_playcover_adapter"})
+
+
+def bundled_plugins_root() -> Path | None:
+    """仅识别从 macOS 安装包内嵌解释器运行的后端。"""
+    from app.core import Config
+
+    root = Config.source_path
+    if (
+        sys.platform == "darwin"
+        and root.parts[-3:] == ("Contents", "Resources", "backend")
+        and root.parents[2].suffix.lower() == ".app"
+        and Path(sys.prefix).resolve() == root / "python"
+    ):
+        return root / "plugins"
+    return None
 
 
 class InstallationRecord(BaseModel):
@@ -76,8 +92,69 @@ def write_environment_fingerprint(target: Path, fingerprint: dict[str, Any]) -> 
     """原子记录已经完成依赖求解的环境，供后续启动验证。"""
     marker = target.parent / "environment.json"
     pending = marker.with_suffix(".tmp")
+    fingerprint = _portable_fingerprint(fingerprint, bundled_plugins_root())
     pending.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
     pending.replace(marker)
+
+
+def _portable_fingerprint(
+    fingerprint: dict[str, Any], root: Path | None
+) -> dict[str, Any]:
+    """只在落盘副本中替换内置工程路径，uv 和发布/回滚仍持有真实路径。"""
+    if root is None:
+        return fingerprint
+    sources = fingerprint["sources"]
+    keys = {
+        str(root / name): f"@app/plugins/{name}"
+        for name in MAC_BUNDLED_ADAPTERS
+        if str(root / name) in sources
+    }
+    if not keys:
+        return fingerprint
+    return {
+        **fingerprint,
+        "plugins": sorted(keys.get(item, item) for item in fingerprint["plugins"]),
+        "sources": {keys.get(item, item): value for item, value in sources.items()},
+    }
+
+
+def matches_environment_fingerprint(target: Path, current: dict[str, Any]) -> bool:
+    marker = target.parent / "environment.json"
+    if not marker.is_file():
+        return False
+    try:
+        saved = json.loads(marker.read_text(encoding="utf-8"))
+    except ValueError:
+        logger.warning("插件环境记录损坏，重新准备依赖")
+        return False
+    root = bundled_plugins_root()
+    expected = _portable_fingerprint(current, root)
+    if saved == expected:
+        return True
+    # 旧版本按绝对路径持久化。只迁移一处 .app 根变动；同时核对所有声明、发行版本和宿主。
+    if (
+        expected is current
+        or not isinstance(saved, dict)
+        or not isinstance(saved.get("sources"), dict)
+        or any(key.startswith("@app/plugins/") for key in saved["sources"])
+        or not isinstance(saved.get("plugins"), list)
+        or not all(isinstance(item, str) for item in saved["plugins"])
+    ):
+        return False
+    old_roots = {
+        path.parent
+        for key in saved["sources"]
+        if (path := Path(key)).is_absolute()
+        and path.name in MAC_BUNDLED_ADAPTERS
+        and path.parts[-5:-1] == ("Contents", "Resources", "backend", "plugins")
+        and path.parents[4].suffix.lower() == ".app"
+        and (path.parent == root or key not in current["sources"])
+    }
+    for old_root in old_roots:
+        if _portable_fingerprint(saved, old_root) == expected:
+            write_environment_fingerprint(target, current)
+            return True
+    return False
 
 
 def distribution_name(dist: metadata.Distribution) -> str | None:

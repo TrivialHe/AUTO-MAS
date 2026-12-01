@@ -713,7 +713,7 @@ describe('Demo15 配置编辑器', () => {
             field: 'Profile',
             component: 'select',
             option_source: 'profiles',
-            depends_on: { region: 'Setup.Region' },
+            depends_on: { region: 'Setup.Region', configUid: '$uid' },
           },
         ],
       }
@@ -725,6 +725,7 @@ describe('Demo15 配置编辑器', () => {
     vi.spyOn(axios, 'request').mockImplementation(async config => {
       const url = new URL(config.url!, 'http://mas.test')
       expect(url.pathname).toBe('/api/plugin/demo15/options/profiles')
+      expect(url.searchParams.get('configUid')).toBe('s')
       const value = url.searchParams.get('region') + '-profile'
       return { status: 200, data: { code: 200, data: [{ value }] } }
     })

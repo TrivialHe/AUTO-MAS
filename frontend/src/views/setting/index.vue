@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { pendingDesktopLogin } from '@/composables/useDesktopSessionLogin'
@@ -90,6 +90,8 @@ const cursorEffectOptions = computed<{ label: string; value: CursorEffect }[]>((
 // 保存链路已抽到 useSettingPersistence，这里只留页面装配
 const {
   loading,
+  macosLoginItemStatus,
+  scheduledWakeupSupported,
   handleSettingChange,
   configUid,
   handleDynamicSettingChange,
@@ -206,7 +208,15 @@ const getBackendVersion = async () => {
 
 const { testingNotify, testNotify } = useNotificationTest(logger)
 
+const refreshLoginItem = () => {
+  if (macosLoginItemStatus.value != null) void refreshSettings()
+}
+const taskPreventsIdleSleep = computed(
+  () => macosLoginItemStatus.value != null || window.electronAPI?.isMacOS === true
+)
+onBeforeUnmount(() => window.removeEventListener('focus', refreshLoginItem))
 onMounted(() => {
+  window.addEventListener('focus', refreshLoginItem)
   void cursorEffectStore.load()
   void performanceStore.initialize()
   refreshSettings()
@@ -227,6 +237,8 @@ onMounted(() => {
       <template #basic>
         <TabBasic
           :settings="settings"
+          :macos-login-item-status="macosLoginItemStatus"
+          :scheduled-wakeup-supported="scheduledWakeupSupported"
           :theme-mode="themeMode"
           :appearance-value="appearanceValue"
           :appearance-options="appearanceOptions"
@@ -259,6 +271,7 @@ onMounted(() => {
       </template>
       <template #function>
         <TabFunction
+          :task-prevents-idle-sleep="taskPreventsIdleSleep"
           :active="activeKey === 'function'"
           :settings="settings"
           :handle-setting-change="handleSettingChange"

@@ -22,6 +22,7 @@ AUTO-MAS 插件界面采用**三层积木模型（L1 → L2 → L3）**。托管
   - `ConfigEntry._validate_ui_blocks` 校验组名与 `page_id` 不可重复，且**禁止与向导步骤混用**。
 - **字段控件**：使用 `Annotated[T, ui(...)]`、`select(option_source="presets", depends_on=...)`、`UiVisibility`（条件显隐）、脱敏密钥字段（原样回传掩码保留原值）。
   - `select(option_source="x")` 会请求插件的 `GET /api/plugin/<id>/options/x`，`depends_on` 自动映射为查询参数。
+  - 选项需要区分当前配置时，可声明 `depends_on={"configUid": "$uid"}`。宿主仅在字段显式声明时传入当前编辑对象的 UID。
 - **声明式表格**：继承 `ConfigTableColumn`（而非虚构的 `table()` 工厂），通过 `_table_key` 聚合多列，`_table_transpose = True` 可将任务按行转置（参考 `examples/demo15` 与 `examples/script-adapter-template`）。
 
 ## 3. L3：`PluginBlock` 与 `MountedFrontend`

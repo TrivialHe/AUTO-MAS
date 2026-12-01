@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata as importlib_metadata
-import json
 import os
 import shutil
 import sys
@@ -830,6 +829,7 @@ async def prepare_environment(
     from ..types import CORE_DISTRIBUTION_NAME, CORE_PLUGIN_NAME
     from . import environment
     from .precheck import (
+        bundled_environment_satisfied,
         conflict_summary,
         host_constraints,
         host_dependencies,
@@ -868,19 +868,21 @@ async def prepare_environment(
     fingerprint = environment.environment_fingerprint(
         target, targets=targets, pins=pins
     )
-    marker = target.parent / "environment.json"
-    unchanged = False
-    if marker.is_file():
-        try:
-            unchanged = json.loads(marker.read_text(encoding="utf-8")) == fingerprint
-        except ValueError:
-            logger.warning("插件环境记录损坏，重新准备依赖")
+    unchanged = environment.matches_environment_fingerprint(target, fingerprint)
     previous = target.with_suffix(".previous")
     # 环境没变也要求解：已装版本低于存量配置要的下限，不能被指纹短路。
     existing = fingerprint["installed"]
     raised = _below_minimum(records, existing, minimums or {})
     # 宿主内置托管要的库：已装且满足就钉在现版本，指纹里的已装版本照常管住它。
     pinned_libraries, missing = _library_targets(libraries, existing)
+    if (
+        not unchanged
+        and not existing
+        and not libraries
+        and bundled_environment_satisfied(target, targets, fingerprint["sources"], pins)
+    ):
+        environment.write_environment_fingerprint(target, fingerprint)
+        unchanged = True
     if unchanged and not raised and not missing:
         if previous.exists():
             shutil.rmtree(previous)
