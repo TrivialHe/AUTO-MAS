@@ -15,4 +15,6 @@
 
 进程创建失败后，Node 会在 `error` 之后发出 `close` 事件。MXU 的特殊任务由 MaaFramework 执行，因此适配器仍需等待 Tasker 回执。参见 [Node 子进程文档](https://nodejs.org/api/child_process.html#event-close) 和 [MXU 特殊任务实现说明](https://github.com/MaaXYZ/MXU/blob/750cf85799da27f2a4818216864c34b1ac3037b3/docs/add-special-task.md)。
 
-以上为静态代码结论。本轮未启动应用、执行自动化测试或操作游戏账号。签名升级后的授权取决于 [Apple 钥匙串访问控制](https://developer.apple.com/documentation/security/access-control-lists)。
+最终代码复核覆盖了托管配置目录、登录项、任务防空闲睡眠与发布签名。锁定版本的 electron-builder 会先尝试按名称查找签名身份，再处理显式传入的 `-`。macOS 预览构建因此关闭证书自动发现，清除构建进程继承的签名身份与证书来源，由 Apple Silicon 打包器生成 ad-hoc 签名。
+
+签名升级后的钥匙串授权取决于 [Apple 钥匙串访问控制](https://developer.apple.com/documentation/security/access-control-lists)。

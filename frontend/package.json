@@ -16,7 +16,7 @@
     "electron-dev:frontend": "wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron . --connect-existing-backend",
     "build:main": "tsc -p tsconfig.electron.json && node scripts/build-startup-probe.cjs",
     "build": "vp build && yarn build:main && electron-builder --publish never",
-    "build:mac": "install-electron && vp build && yarn build:main && electron-builder --mac dir --arm64 --publish never -c.mac.identity=- -c.mac.notarize=false -c.electronDist=node_modules/electron/dist -c.directories.output=../dist",
+    "build:mac": "install-electron && vp build && yarn build:main && /usr/bin/env -u CSC_LINK -u CSC_KEYCHAIN -u CSC_NAME CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir --arm64 --publish never -c.mac.notarize=false -c.electronDist=node_modules/electron/dist -c.directories.output=../dist",
     "web": "vp dev",
     "release": "vp build && yarn build:main && electron-builder --win --publish always",
     "release:full": "vp build && yarn build:main && electron-builder --win --publish always --config build-json/electron-builder-full.json",
